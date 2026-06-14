@@ -28,20 +28,26 @@ error construction itself throws (masking the intended `DuplicateKeySyncError`).
 The repro is a single page with plain in-memory `localOnly` collections — no query
 collection, network, on-demand sync, dnd-kit, or async.
 
-## The two required ingredients (isolated via A/B)
-Removing **either** prevents the crash:
+## The three required ingredients (isolated via A/B)
+Removing **any one** prevents the crash:
 
 | Variant | Result |
 |---|---|
-| `toArray` grouping + `autoIndex: 'eager'` | 💥 crash |
+| `toArray` + `orderBy` + `autoIndex: 'eager'` | 💥 crash |
 | **flat** query (no `toArray`) + `autoIndex: 'eager'` | ✅ no crash, data stays correct |
-| `toArray` + `autoIndex: 'off'` (no index) | ✅ no crash (silent row dupes only) |
-| `toArray` + `autoIndex: 'off'` + **explicit** `createIndex(BTreeIndex)` | ✅ no crash |
-| `toArray` + `autoIndex: 'eager'` + `BasicIndex` | 💥 crash |
+| `toArray` **without `orderBy`** + `autoIndex: 'eager'` | ✅ no crash |
+| `toArray` + `orderBy` + `autoIndex: 'off'` (no index) | ✅ no crash (silent row dupes only) |
+| `toArray` + `orderBy` + `autoIndex: 'off'` + **explicit** `createIndex(BTreeIndex)` | ✅ no crash |
+| `toArray` + `orderBy` + `autoIndex: 'eager'` + `BasicIndex` | 💥 crash |
 
-So it's the **eager auto-index mechanism** (not the index type — `BasicIndex`
-crashes too; explicit indexes do not) combined with the **`toArray` includes**
-materialization.
+So all three are required together:
+1. a **`toArray`** includes subquery (grouping children),
+2. with an **`orderBy`** on it, and
+3. **`autoIndex: 'eager'`** on the children collection (the eager auto-index
+   *mechanism* — not the index type: `BasicIndex` crashes too; explicit
+   `createIndex` with `autoIndex:'off'` does not).
+
+Plus the action: an `update()` that moves a child to a different group.
 
 Note: even with `autoIndex: 'off'` the moves still produce *incorrect* results
 (a child briefly materialized under two parents); the index turns that latent

@@ -27,14 +27,17 @@ on-demand sync, dnd-kit, or async — just:
 - the children collection configured with **`autoIndex: 'eager'`**
 - `update()` calls that move children between parents
 
-## The two required ingredients (see [ISSUE.md](./ISSUE.md))
+## The three required ingredients (see [ISSUE.md](./ISSUE.md))
 
-Removing **either** stops the crash:
+Removing **any one** stops the crash:
 
-1. **`toArray()`** — a flat ordered query (no grouping) never crashes.
-2. **`autoIndex: 'eager'`** — `autoIndex: 'off'` never crashes. It's the eager
+1. **`toArray()`** grouping — a flat query (no grouping) never crashes.
+2. **`orderBy`** on the subquery — `toArray` without `orderBy` never crashes.
+3. **`autoIndex: 'eager'`** — `autoIndex: 'off'` never crashes. It's the eager
    auto-index *mechanism*, not the index type: `BasicIndex` crashes too, and an
    **explicit** `createIndex(...)` with `autoIndex: 'off'` does **not** crash.
+
+(Plus the action: an `update()` that moves a child to a different group.)
 
 ## Deploy to StackBlitz
 
