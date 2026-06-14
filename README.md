@@ -12,11 +12,12 @@ TypeError: Cannot read properties of undefined (reading 'Symbol(liveQueryInterna
 
 ```bash
 npm install
-npm run dev    # open the page, click "Move"
+npm run dev    # open the page, click "Update"
 ```
 
-Clicking **Move** reparents children between two parents via plain
-`collection.update()` calls. It throws the error above.
+Clicking **Update** runs a single `issuesCollection.update('i1', d => { d.title += '!' })`.
+It throws the error above. The update doesn't have to be a "move" — editing any
+field of any child crashes.
 
 ## What it is (and isn't)
 
@@ -25,7 +26,7 @@ on-demand sync, dnd-kit, or async — just:
 
 - a parent live query grouping children with **`toArray()` + `orderBy`** (no `select`)
 - the children collection configured with **`autoIndex: 'eager'`**
-- `update()` calls that move children between parents
+- a single `update()` to any child (the title — no move needed)
 
 ## The three required ingredients (see [ISSUE.md](./ISSUE.md))
 
@@ -37,7 +38,7 @@ Removing **any one** stops the crash:
    auto-index *mechanism*, not the index type: `BasicIndex` crashes too, and an
    **explicit** `createIndex(...)` with `autoIndex: 'off'` does **not** crash.
 
-(Plus the action: an `update()` that moves a child to a different group.)
+(Plus the action: a single `update()` to any child — any field, no move needed.)
 
 ## Deploy to StackBlitz
 

@@ -66,28 +66,16 @@ export default function App() {
     }))
   )
 
-  function move() {
-    // Reparent children back and forth a few times. With the B-tree index this
-    // throws inside flushIncludesState (the toArray materialization):
+  function update() {
+    // A SINGLE update to one child — just a title change (not the where field,
+    // not the orderBy field, no move). With toArray + orderBy + eager auto-index
+    // this throws inside flushIncludesState (the toArray materialization):
     //   TypeError: Cannot read properties of undefined (reading 'Symbol(liveQueryInternal)')
-    const seq: Array<[string, string]> = [
-      ['i1', 'p2'],
-      ['i3', 'p2'],
-      ['i1', 'p1'],
-      ['i2', 'p2'],
-      ['i1', 'p2'],
-      ['i3', 'p1'],
-      ['i2', 'p1'],
-      ['i1', 'p1'],
-    ]
     try {
       setError(null)
-      for (const [id, to] of seq) {
-        issuesCollection.update(id, (d) => {
-          d.projectId = to
-          d.order = 0
-        })
-      }
+      issuesCollection.update('i1', (d) => {
+        d.title = d.title + '!'
+      })
     } catch (e) {
       console.error(e)
       setError(String((e as Error)?.stack || e))
@@ -99,10 +87,10 @@ export default function App() {
       <h1>TanStack DB — toArray + orderBy + eager auto-index crash</h1>
 
       <button
-        onClick={move}
+        onClick={update}
         style={{ background: '#06c', color: 'white', padding: '8px 16px' }}
       >
-        Move
+        Update
       </button>
 
       {error && (

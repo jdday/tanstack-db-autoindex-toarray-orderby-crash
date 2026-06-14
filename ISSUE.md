@@ -4,11 +4,10 @@
 
 ### Describe the bug
 
-`autoIndex: 'eager'` crashes an **ordered `toArray()` child subquery** when I
-`update()` a child so it moves to a different group (e.g. reparenting a child
-from one parent to another).
-
-Calling `update()` throws synchronously:
+With a parent live query that groups children via `toArray()` + `orderBy`, and
+the children collection configured with `autoIndex: 'eager'`, **any single
+`update()` to a child throws** — it doesn't have to change the grouped or
+ordered field; even editing an unrelated field (e.g. `title`) crashes:
 
 ```
 TypeError: Cannot read properties of undefined (reading 'Symbol(liveQueryInternal)')
@@ -25,27 +24,27 @@ error construction itself throws (masking the intended `DuplicateKeySyncError`).
 
 ### Reproduction
 
-Minimal repro (single page, one button, plain in-memory `localOnly` collections —
-no query collection, network, on-demand sync, or async):
+Minimal repro — single page, one **Update** button, plain in-memory `localOnly`
+collections (no query collection, network, on-demand sync, or async):
 
 - StackBlitz: https://stackblitz.com/github/jdday/tanstack-db-autoindex-toarray-orderby-crash
 - Repo: https://github.com/jdday/tanstack-db-autoindex-toarray-orderby-crash
 
 Steps:
 1. Open the app.
-2. Click **Move** (reparents children between two parents via `collection.update()`).
+2. Click **Update** — it runs a single `issuesCollection.update('i1', d => { d.title += '!' })`.
 3. The error above is thrown and shown on the page.
 
-The core query:
+The setup:
 
 ```ts
 const issuesCollection = createCollection(
   localOnlyCollectionOptions({
     id: 'issues',
     getKey: (i) => i.id,
-    autoIndex: 'eager',        // <-- the trigger
+    autoIndex: 'eager',        // <-- required
     defaultIndexType: BTreeIndex,
-    initialData: [/* issues with { id, projectId, title, order } */],
+    initialData: [/* { id, projectId, title, order } */],
   })
 )
 
@@ -56,39 +55,37 @@ useLiveQuery((q) =>
     issues: toArray(
       q.from({ i: issuesCollection })
         .where(({ i }) => eq(i.projectId, p.id))
-        .orderBy(({ i }) => i.order, 'asc'),
+        .orderBy(({ i }) => i.order, 'asc'),   // <-- required
     ),
   })),
 )
 
-// Then: issuesCollection.update(id, (d) => { d.projectId = otherParent })
+// A single update to ANY field of a child throws:
+issuesCollection.update('i1', (d) => { d.title += '!' })
 ```
 
 ### Expected behavior
 
-Moving a child to a different group should relocate it cleanly in the `toArray`
-result and never throw — regardless of `autoIndex`. At minimum, the
-`DuplicateKeySyncError` construction should not crash when `config.utils` is
-`undefined`.
+Updating a child should not throw. At minimum, the `DuplicateKeySyncError`
+construction should not crash when `config.utils` is `undefined`.
 
 ### What I isolated (A/B)
 
-All three are required together — removing **any one** prevents the crash:
+Three structural ingredients are required together — removing **any one**
+prevents the crash (the triggering action is just a single child `update()`):
 
 | Variant | Result |
 |---|---|
-| `toArray` + `orderBy` + `autoIndex: 'eager'` | 💥 crash |
-| flat query (no `toArray`) + `autoIndex: 'eager'` | ✅ no crash, data correct |
+| `toArray` + `orderBy` + `autoIndex: 'eager'` | 💥 crash on any child `update()` |
+| flat query (no `toArray`) + `autoIndex: 'eager'` | ✅ no crash |
 | `toArray` **without `orderBy`** + `autoIndex: 'eager'` | ✅ no crash |
-| `toArray` + `orderBy` + `autoIndex: 'off'` | ✅ no crash (silent row dupes only) |
+| `toArray` + `orderBy` + `autoIndex: 'off'` | ✅ no crash |
 | `toArray` + `orderBy` + `autoIndex: 'off'` + **explicit** `createIndex(BTreeIndex)` | ✅ no crash |
 | `toArray` + `orderBy` + `autoIndex: 'eager'` + `BasicIndex` | 💥 crash |
 
 So it's the **eager auto-index mechanism** specifically — not the index type
 (`BasicIndex` crashes too), and not explicit indexes (`createIndex` with
-`autoIndex: 'off'` is fine). Note: even with `autoIndex: 'off'` the moves still
-produce *incorrect* results (a child briefly materialized under two parents);
-eager auto-indexing turns that latent inconsistency into the hard throw.
+`autoIndex: 'off'` is fine).
 
 ### Workaround
 
