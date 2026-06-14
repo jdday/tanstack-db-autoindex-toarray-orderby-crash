@@ -1,7 +1,4 @@
-<!--
-Paste the body below into github.com/TanStack/db/issues/new (Bug report template).
-Replace <YOUR-USERNAME> in the links before posting.
--->
+<!-- Paste the body below into github.com/TanStack/db/issues/new (Bug report template). -->
 
 - [x] I've validated the bug against the latest version of DB packages
 
@@ -31,8 +28,8 @@ error construction itself throws (masking the intended `DuplicateKeySyncError`).
 Minimal repro (single page, one button, plain in-memory `localOnly` collections —
 no query collection, network, on-demand sync, or async):
 
-- StackBlitz: https://stackblitz.com/github/<YOUR-USERNAME>/tanstack-db-autoindex-toarray-orderby-crash
-- Repo: https://github.com/<YOUR-USERNAME>/tanstack-db-autoindex-toarray-orderby-crash
+- StackBlitz: https://stackblitz.com/github/jdday/tanstack-db-autoindex-toarray-orderby-crash
+- Repo: https://github.com/jdday/tanstack-db-autoindex-toarray-orderby-crash
 
 Steps:
 1. Open the app.
