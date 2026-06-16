@@ -4,7 +4,6 @@ import {
   useLiveQuery,
   eq,
   isNull,
-  toArray,
 } from '@tanstack/react-db'
 import {
   queryCollectionOptions,
@@ -129,90 +128,84 @@ const issuesCollection = createCollection(
 // ---------------------------------------------------------------------------
 // App
 // ---------------------------------------------------------------------------
-export default function App() {
-  const [log, setLog] = useState<string[]>([])
-  const note = (s: string) => setLog((l) => [...l.slice(-8), s])
+const cell = { border: '1px solid #ccc', padding: 12, borderRadius: 6 }
 
-  // Parents with their (ordered) children.
-  const { data: projects } = useLiveQuery((q) =>
-    q.from({ p: projectsCollection }).select(({ p }) => ({
-      id: p.id,
-      name: p.name,
-      issues: toArray(
-        q
-          .from({ i: issuesCollection })
-          .where(({ i }) => eq(i.projectId, p.id))
-          .orderBy(({ i }) => i.order, 'asc')
-      ),
-    }))
+function sendToBacklog(id: string) {
+  issuesCollection.update(id, (d) => {
+    d.projectId = null // orphan -> backlog
+    d.order = 0 // top of backlog
+  })
+}
+
+// Nested component: its OWN useLiveQuery (a flat per-parent subset, no toArray).
+function ProjectColumn({ projectId, name }: { projectId: string; name: string }) {
+  const { data: issues } = useLiveQuery((q) =>
+    q
+      .from({ i: issuesCollection })
+      .where(({ i }) => eq(i.projectId, projectId))
+      .orderBy(({ i }) => i.order, 'asc')
   )
+  return (
+    <div style={{ ...cell, marginBottom: 12 }}>
+      <b>{name}</b>
+      <ul>
+        {issues?.map((issue) => (
+          <li key={issue.id}>
+            [{issue.order}] {issue.title}{' '}
+            <button onClick={() => sendToBacklog(issue.id)}>→ backlog</button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
-  // SEPARATE live query: the backlog = children with no parent.
+// Nested component: its OWN useLiveQuery for the backlog (isNull subset).
+function BacklogColumn() {
   const { data: backlog } = useLiveQuery((q) =>
     q
       .from({ i: issuesCollection })
       .where(({ i }) => isNull(i.projectId))
       .orderBy(({ i }) => i.order, 'asc')
   )
+  return (
+    <div style={cell}>
+      <ul>
+        {backlog?.map((issue) => (
+          <li key={issue.id}>
+            [{issue.order}] {issue.title}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
-  function sendToBacklog(id: string) {
-    note(`click: send ${id} to backlog`)
-    issuesCollection.update(id, (d) => {
-      d.projectId = null // orphan -> backlog
-      d.order = 0 // top of backlog
-    })
-  }
-
-  const cell = { border: '1px solid #ccc', padding: 12, borderRadius: 6 }
-
+export default function App() {
+  const { data: projects } = useLiveQuery((q) =>
+    q.from({ p: projectsCollection })
+  )
   return (
     <div style={{ fontFamily: 'sans-serif', padding: 24, maxWidth: 820 }}>
-      <h1>On-demand backlog: optimistic move reverts after refetch</h1>
+      <h1>On-demand: move between two filtered subsets (no toArray)</h1>
       <p style={{ color: '#555' }}>
-        Click <b>→ backlog</b> on a child. It jumps to the backlog optimistically,
-        then a refetch (the parent subset + the backlog subset both reload) reverts
-        it. Watch the console for <code>[queryFn] load …</code> ordering vs{' '}
-        <code>[onUpdate] server written</code>.
+        Each column is a nested component with its own <code>useLiveQuery</code>
+        over the same on-demand collection, with a different <code>where</code>.
+        Click <b>→ backlog</b>: the row should leave its project and stay in the
+        backlog. Without the ownership fix it reverts after the refetch.
       </p>
-
       <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
         <div style={{ flex: 1 }}>
           <h2>Projects</h2>
-          {projects?.map((project) => (
-            <div key={project.id} style={{ ...cell, marginBottom: 12 }}>
-              <b>{project.name}</b>
-              <ul>
-                {project.issues.map((issue) => (
-                  <li key={issue.id}>
-                    [{issue.order}] {issue.title}{' '}
-                    <button onClick={() => sendToBacklog(issue.id)}>
-                      → backlog
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
+          {projects?.map((p) => (
+            <ProjectColumn key={p.id} projectId={p.id} name={p.name} />
           ))}
         </div>
-
         <div style={{ flex: 1 }}>
           <h2>Backlog (no parent)</h2>
-          <div style={cell}>
-            <ul>
-              {backlog?.map((issue) => (
-                <li key={issue.id}>
-                  [{issue.order}] {issue.title}
-                </li>
-              ))}
-            </ul>
-          </div>
+          <BacklogColumn />
         </div>
       </div>
-
-      <h3>Log</h3>
-      <pre style={{ background: '#f6f6f6', padding: 12, minHeight: 60 }}>
-        {log.join('\n')}
-      </pre>
     </div>
   )
 }
