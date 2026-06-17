@@ -1,125 +1,80 @@
-import { useState } from 'react'
-import {
-  createCollection,
-  localOnlyCollectionOptions,
-  useLiveQuery,
-  eq,
-  toArray,
-} from '@tanstack/react-db'
-import { BTreeIndex } from '@tanstack/db'
+import { createCollection, localOnlyCollectionOptions, useLiveQuery } from '@tanstack/react-db'
 
 // ---------------------------------------------------------------------------
-// Types
+// Items with a STRING `rank` column. These values sort DIFFERENTLY under
+// code-point (lexical) vs locale collation:
+//   lexical (code point): A(65) B(66) Z(90) a(97) b(98)  -> A, B, Z, a, b
+//   locale (en):                                          -> a, A, b, B, Z
 // ---------------------------------------------------------------------------
-type Project = { id: string; name: string }
-type Issue = { id: string; projectId: string; title: string; order: number }
+type Item = { id: string; rank: string }
 
-// ---------------------------------------------------------------------------
-// Collections (plain in-memory localOnly — no network, no QueryClient).
-// The issues collection uses EAGER auto-indexing with a B-tree default index.
-// ---------------------------------------------------------------------------
-const projectsCollection = createCollection(
+const RANKS = ['b', 'A', 'a', 'B', 'Z']
+const initialData: Item[] = RANKS.map((rank, i) => ({ id: String(i), rank }))
+
+// THE COLLECTION declares LEXICAL string collation.
+const items = createCollection(
   localOnlyCollectionOptions({
-    id: 'projects',
-    getKey: (p: Project) => p.id,
-    initialData: [
-      { id: 'p1', name: 'Project One' },
-      { id: 'p2', name: 'Project Two' },
-    ],
+    id: 'items',
+    getKey: (i: Item) => i.id,
+    defaultStringCollation: { stringSort: 'lexical' }, // <-- set on the collection
+    initialData,
   })
 )
 
-const issuesCollection = createCollection(
-  localOnlyCollectionOptions({
-    id: 'issues',
-    getKey: (i: Issue) => i.id,
-    // THE TRIGGER: eager auto-indexing. (Index type is irrelevant — BasicIndex
-    // also crashes. An EXPLICIT createIndex with autoIndex:'off' does NOT crash.)
-    autoIndex: 'eager',
-    defaultIndexType: BTreeIndex,
-    initialData: [
-      { id: 'i1', projectId: 'p1', title: 'First issue', order: 0 },
-      { id: 'i2', projectId: 'p1', title: 'Second issue', order: 1 },
-      { id: 'i3', projectId: 'p1', title: 'Third issue', order: 2 },
-      { id: 'i4', projectId: 'p2', title: 'Other issue', order: 0 },
-    ],
-  })
-)
+const ranksOf = (rows?: Item[]) => (rows ?? []).map((r) => r.rank).join(' ')
 
-// ---------------------------------------------------------------------------
-// App: a parent live query that groups children with toArray() + orderBy
-// (no trailing select), and one "Move" button that reparents children.
-// ---------------------------------------------------------------------------
 export default function App() {
-  const [error, setError] = useState<string | null>(null)
-
-  const { data: projects } = useLiveQuery((q) =>
-    q.from({ p: projectsCollection }).select(({ p }) => ({
-      id: p.id,
-      name: p.name,
-      issues: toArray(
-        q
-          .from({ i: issuesCollection })
-          .where(({ i }) => eq(i.projectId, p.id))
-          .orderBy(({ i }) => i.order, 'asc')
-      ),
-    }))
+  // 1) orderBy with NO options — should honor the collection's lexical collation.
+  const { data: defaultOrder } = useLiveQuery((q) =>
+    q.from({ i: items }).orderBy(({ i }) => i.rank, 'asc')
+  )
+  // 2) orderBy with EXPLICIT lexical option.
+  const { data: explicitLexical } = useLiveQuery((q) =>
+    q.from({ i: items }).orderBy(({ i }) => i.rank, { stringSort: 'lexical' })
+  )
+  // 3) orderBy with EXPLICIT locale option (baseline).
+  const { data: explicitLocale } = useLiveQuery((q) =>
+    q.from({ i: items }).orderBy(({ i }) => i.rank, { stringSort: 'locale' })
   )
 
-  function update() {
-    // A SINGLE update to one child — just a title change (not the where field,
-    // not the orderBy field, no move). With toArray + orderBy + eager auto-index
-    // this throws inside flushIncludesState (the toArray materialization):
-    //   TypeError: Cannot read properties of undefined (reading 'Symbol(liveQueryInternal)')
-    try {
-      setError(null)
-      issuesCollection.update('i1', (d) => {
-        d.title = d.title + '!'
-      })
-    } catch (e) {
-      console.error(e)
-      setError(String((e as Error)?.stack || e))
-    }
-  }
+  // JS reference orderings for comparison.
+  const jsLexical = [...RANKS].sort().join(' ') // code-point
+  const jsLocale = [...RANKS].sort((a, b) => a.localeCompare(b)).join(' ')
+
+  const row = (label: string, value: string, want?: string) => (
+    <tr>
+      <td style={{ padding: '4px 12px', fontWeight: 600 }}>{label}</td>
+      <td style={{ padding: '4px 12px', fontFamily: 'monospace' }}>{value}</td>
+      <td style={{ padding: '4px 12px', color: want && value !== want ? '#c00' : '#080' }}>
+        {want ? (value === want ? '✓ matches lexical' : '✗ NOT lexical') : ''}
+      </td>
+    </tr>
+  )
 
   return (
-    <div style={{ fontFamily: 'sans-serif', padding: 24, maxWidth: 640 }}>
-      <h1>TanStack DB — toArray + orderBy + eager auto-index crash</h1>
-
-      <button
-        onClick={update}
-        style={{ background: '#06c', color: 'white', padding: '8px 16px' }}
-      >
-        Update
-      </button>
-
-      {error && (
-        <pre
-          style={{
-            background: '#fee',
-            color: '#900',
-            padding: 12,
-            whiteSpace: 'pre-wrap',
-            border: '1px solid #f99',
-            marginTop: 16,
-          }}
-        >
-          ERROR: {error}
-        </pre>
-      )}
-
-      {projects?.map((project) => (
-        <div key={project.id} style={{ marginTop: 16 }}>
-          <h2 style={{ margin: '0 0 4px' }}>{project.name}</h2>
-          <ul>
-            {project.issues.map((issue) => (
-              <li key={issue.id}>
-                [{issue.order}] {issue.title}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
+    <div style={{ fontFamily: 'sans-serif', padding: 24, maxWidth: 760 }}>
+      <h1>orderBy string collation — does the collection's lexical setting propagate?</h1>
+      <p>
+        Collection is created with{' '}
+        <code>defaultStringCollation: {'{ stringSort: "lexical" }'}</code>. The
+        question: does <code>orderBy</code> with no options use lexical (the
+        collection setting) or fall back to locale?
+      </p>
+      <table style={{ borderCollapse: 'collapse', margin: '12px 0' }}>
+        <tbody>
+          {row('JS lexical (code point)', jsLexical)}
+          {row('JS locale (localeCompare)', jsLocale)}
+          <tr><td colSpan={3} style={{ borderTop: '1px solid #ccc' }} /></tr>
+          {row('orderBy (no options)', ranksOf(defaultOrder), jsLexical)}
+          {row('orderBy {stringSort:"lexical"}', ranksOf(explicitLexical), jsLexical)}
+          {row('orderBy {stringSort:"locale"}', ranksOf(explicitLocale))}
+        </tbody>
+      </table>
+      <p style={{ color: '#555' }}>
+        If "orderBy (no options)" matches <b>JS locale</b> instead of <b>JS
+        lexical</b>, the collection's <code>defaultStringCollation</code> is being
+        ignored by live-query orderBy.
+      </p>
     </div>
   )
 }
